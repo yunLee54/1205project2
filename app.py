@@ -146,17 +146,17 @@ except ImportError:
             )
 
 
-# ───────── 로컬(st.session_state) 저장소 (Supabase 대체) ─────────
+# ───────── 로컬(st.session_state) 저장소 ─────────
 def _local_store(level):
     key = f"_local_store_{level}"
     if key not in ss:
         ss[key] = {
             "star": set(),
             "known": set(),
-            "missed": {},      # {word: count}
-            "acts": {},        # {(kind, mode): dict}
+            "missed": {},
+            "acts": {},
             "quizzes": [],
-            "writings": [],    # 작성 기록 리스트
+            "writings": [],
         }
     ss[key].setdefault("writings", [])
     return ss[key]
@@ -227,4 +227,60 @@ def get_writings(level):
 
 def level_progress(level):
     words = _words(level)
-    known = get_marks(level, "known
+    known = get_marks(level, "known")
+    return {
+        "known": sum(1 for w in words if w in known),
+        "words": max(len(words), 1),
+    }
+
+
+# ───────── 단어 및 세트 로직 ─────────
+@st.cache_data
+def _words(level):
+    return {d["w"]: d for d in _external_level_words(level)}
+
+
+@st.cache_data
+def _grammars(level):
+    return _external_level_grammar(level)
+
+
+def _pos(level, w):
+    return POS_KO[_words(level)[w]["pos"]]
+
+
+def _sel(level):
+    k = f"{level}_wsel"
+    if k not in ss:
+        ss[k] = dict(src="all", size=10, setno=0, shuffle=False)
+    return ss[k]
+
+
+def _source(level, src):
+    allw = list(_words(level))
+    if src == "all":
+        return allw
+    m = get_marks(level, "star" if src == "star" else "missed")
+    return [w for w in allw if w in m]
+
+
+def _sets(words, size):
+    return [words[i:i + size] for i in range(0, len(words), size)]
+
+
+def _current(level):
+    sel = _sel(level)
+    sets = _sets(_source(level, sel["src"]), sel["size"])
+    if not sets:
+        return [], ""
+    j = min(sel["setno"], len(sets) - 1)
+    name = {"star": "⭐ 저장한 단어", "missed": "❌ 틀린 단어", "all": "전체"}[sel["src"]]
+    return sets[j], f"{name} · 세트 {j + 1}"
+
+
+def _picker(level, ctx):
+    sel = _sel(level)
+    star, miss, known = (get_marks(level, k) for k in ("star", "missed", "known"))
+    names = {
+        "all": f"전체 ({len(_words(level))})",
+        "star": f"⭐ 저장 ({len(star)})
